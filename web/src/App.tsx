@@ -75,7 +75,7 @@ function App() {
       <main className="studio">
         <section className="maker">
           <h1>웹사이트를<br /><span>Secret QR</span>로.</h1>
-          <p className="maker-intro">스캔하는 사람은 앱 설치 없이 Secret Page를 열 수 있어요.</p>
+          <p className="maker-intro">스캔하면 앱 설치 없이 Secret Page가 열려요. 지원 환경에서는 원본 사이트를 기존 쿠키와 분리해 보여줘요.</p>
 
           <form className="maker-form" onSubmit={handleSubmit}>
             <label htmlFor="target-address">웹사이트 주소</label>

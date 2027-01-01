@@ -1,5 +1,6 @@
 const sessionDurationMs = 24 * 60 * 60 * 1000
 const demoFile = 'demo.html'
+const endedParam = 'ended'
 
 export type Route =
   | { kind: 'maker' }
@@ -47,6 +48,10 @@ export function readRoute(): Route {
   const target = parseTarget(params.get('secret') ?? '')
   if (!target) return { kind: 'invalid' }
 
+  if (new URLSearchParams(window.location.search).has(endedParam)) {
+    return { kind: 'reader', target, expiresAt: 0 }
+  }
+
   const previous = window.history.state?.secretSession
   if (previous?.locationKey === locationKey && Number.isFinite(previous.expiresAt)) {
     return { kind: 'reader', target, expiresAt: previous.expiresAt }
@@ -60,13 +65,21 @@ export function readRoute(): Route {
   return { kind: 'reader', target, expiresAt }
 }
 
-function allowedOrigins() {
-  const configured = import.meta.env.VITE_SECRET_EMBED_ORIGINS ?? ''
-  return new Set<string>(configured.split(',').map((origin: string) => origin.trim()))
+export function endSecretSession() {
+  const end = new URL(window.location.href)
+  if (end.searchParams.has(endedParam)) return
+  window.close()
+  if (!window.closed) {
+    // A new document discards the credentialless storage of the expired page.
+    end.searchParams.set(endedParam, '1')
+    window.location.replace(end.href)
+  }
 }
 
 export function frameMode(target: URL): 'demo' | 'isolated' | null {
   if (isDemo(target)) return 'demo'
-  if (target.origin === window.location.origin || !allowedOrigins().has(target.origin)) return null
-  return 'credentialless' in HTMLIFrameElement.prototype ? 'isolated' : null
+  if (target.origin === window.location.origin || !window.isSecureContext) return null
+  return target.protocol === 'https:' && 'credentialless' in HTMLIFrameElement.prototype
+    ? 'isolated'
+    : null
 }

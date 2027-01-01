@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { frameMode, makerUrl } from './secretLink.ts'
+import { useCallback, useEffect, useState } from 'react'
+import { endSecretSession, frameMode, makerUrl } from './secretLink.ts'
 import type { Route } from './secretLink.ts'
 
 type ReaderRoute = Extract<Route, { kind: 'reader' }>
@@ -22,6 +22,12 @@ export function InvalidSecretPage() {
 
 export default function SecretPage({ target, expiresAt }: ReaderRoute) {
   const [expired, setExpired] = useState(() => Date.now() >= expiresAt)
+  const address = target.href
+  const mountIsolatedFrame = useCallback((frame: HTMLIFrameElement | null) => {
+    if (!frame) return
+    frame.setAttribute('credentialless', '')
+    if (frame.getAttribute('src') !== address) frame.src = address
+  }, [address])
 
   useEffect(() => {
     let timer: number | undefined
@@ -50,6 +56,10 @@ export default function SecretPage({ target, expiresAt }: ReaderRoute) {
     }
   }, [expiresAt])
 
+  useEffect(() => {
+    if (expired) endSecretSession()
+  }, [expired])
+
   const mode = expired ? null : frameMode(target)
   const originalLink = (
     <a className="button button-primary reader-link" href={target.href} referrerPolicy="no-referrer">
@@ -73,18 +83,23 @@ export default function SecretPage({ target, expiresAt }: ReaderRoute) {
       </header>
       {mode ? (
         <main className="reader-content">
+          {mode === 'isolated' && (
+            <p className="reader-frame-note">
+              분리된 저장소에서 열어요. 사이트에서 화면 삽입을 막으면 위 버튼으로 원본을 열 수 있어요.
+            </p>
+          )}
           <iframe
-            {...(mode === 'isolated' ? { credentialless: '' } : {})}
+            ref={mode === 'isolated' ? mountIsolatedFrame : undefined}
             sandbox={mode === 'isolated' ? 'allow-scripts allow-same-origin' : ''}
             referrerPolicy="no-referrer"
-            src={target.href}
+            src={mode === 'demo' ? address : undefined}
             title={`${target.host} Secret Page 본문`}
           />
         </main>
       ) : (
         <main className="reader-fallback">
-          <h1>{expired ? '열람 시간이 끝났어요' : '웹사이트 이어서 열기'}</h1>
-          <p>{expired ? '이 Secret Page의 24시간 열람이 종료됐어요.' : '이 링크는 위 버튼을 눌러 원본 웹사이트에서 열 수 있어요.'}</p>
+          <h1>{expired ? '열람 시간이 끝났어요' : '이 환경에서는 분리 열람을 사용할 수 없어요'}</h1>
+          <p>{expired ? '이 Secret Page의 24시간 열람이 종료됐어요.' : '상단 버튼을 누르면 원본 사이트가 일반 탭에서 열려요.'}</p>
         </main>
       )}
     </div>

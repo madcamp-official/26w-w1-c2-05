@@ -241,7 +241,14 @@
   white-space: nowrap;
 }
 .reader-bar time { color: var(--muted); font-size: .78rem; }
-.reader-content { display: flex; flex: 1; }
+.reader-content { display: flex; flex: 1; flex-direction: column; }
+.reader-frame-note {
+  padding: 8px clamp(14px, 4vw, 34px);
+  background: #e9f3e9;
+  color: var(--muted);
+  font-size: .85rem;
+  line-height: 1.45;
+}
 .reader-content iframe { flex: 1; min-height: 65dvh; width: 100%; border: 0; }
 .reader-fallback {
   width: min(620px, calc(100% - 40px));
