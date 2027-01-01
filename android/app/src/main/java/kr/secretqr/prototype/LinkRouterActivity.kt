@@ -22,7 +22,7 @@ class LinkRouterActivity : Activity() {
             finish()
             return
         }
-        if (isRecognizedCamera(request)) {
+        if (callingPackage != packageName && isRecognizedCamera(request)) {
             chooseCameraBrowser(webUrl)
             return
         }
@@ -47,13 +47,16 @@ class LinkRouterActivity : Activity() {
         val browsers = BrowserRouting(this)
         val selected = browsers.selected()
         if (selected != null && browsers.open(selected, webUrl)) {
+            setResult(RESULT_OK)
             finish()
             return
         }
         browsers.choose(this) { choice ->
             if (choice != null) {
-                if (browsers.open(choice, webUrl)) browsers.save(choice)
-                else Toast.makeText(this, "선택한 브라우저에서 링크를 열지 못했어요.", Toast.LENGTH_LONG).show()
+                if (browsers.open(choice, webUrl)) {
+                    browsers.save(choice)
+                    setResult(RESULT_OK)
+                } else Toast.makeText(this, "선택한 브라우저에서 링크를 열지 못했어요.", Toast.LENGTH_LONG).show()
             }
             finish()
         }

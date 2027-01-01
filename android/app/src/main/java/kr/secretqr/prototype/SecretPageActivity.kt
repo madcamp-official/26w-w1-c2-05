@@ -19,6 +19,8 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebStorage
 import android.webkit.WebView
@@ -39,10 +41,17 @@ class SecretPageActivity : Activity() {
     private var closing = false
     private var ownsProfile = false
     private var offerAppHandoff = false
+    private var originalQrUrl: String? = null
+    private var resumed = false
+    private var switchingToMain = false
+    private var fallbackOffered = false
+    private var appFallbackPending = false
+    private val loadStall = PageLoadStall()
     private val qrWebOpening by lazy { QrWebOpening(this) }
     private var handoffDialog: AlertDialog? = null
     private val declinedHandoffs = mutableSetOf<String>()
     private val timer = Runnable { updateTime() }
+    private val stallCheck = Runnable { checkBrowserFallback() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,12 +69,14 @@ class SecretPageActivity : Activity() {
             return
         }
         try {
+            originalQrUrl = url
             WebView.setDataDirectorySuffix(SecretPageStorage.PROFILE_PREFIX + UUID.randomUUID().toString().replace("-", ""))
             profileConfigured = true
             ownsProfile = true
             val browser = createBrowser()
             page = browser
             render(browser, url)
+            loadingStarted()
             browser.loadUrl(url)
         } catch (_: RuntimeException) {
             Toast.makeText(this, "페이지를 열지 못했어요. Android System WebView를 확인해 주세요.", Toast.LENGTH_LONG).show()
@@ -84,12 +95,28 @@ class SecretPageActivity : Activity() {
         settings.setSupportMultipleWindows(false)
         settings.setGeolocationEnabled(false)
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
+        webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView, newProgress: Int) {
+                if (page !== view || closing) return
+                loadStall.progressed(newProgress, SystemClock.elapsedRealtime())
+                scheduleStallCheck()
+            }
+        }
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                 handleNavigation(view, request)
 
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
                 site.text = Uri.parse(url).host.orEmpty()
+                loadingStarted()
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                if (view.url == url) loadingFinished()
+            }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (request.isForMainFrame) loadingFinished()
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -105,15 +132,23 @@ class SecretPageActivity : Activity() {
     }
 
     private fun handleNavigation(view: WebView, request: WebResourceRequest): Boolean {
-        if (!offerAppHandoff) return request.isForMainFrame && request.url.scheme !in listOf("http", "https")
-
         val address = request.url.normalizeScheme()
         val web = address.scheme == "https" || address.scheme == "http"
+        val appRequest = address.scheme?.let { it == "intent" || QrHandoffPolicy.allowsAppScheme(it) } == true
+        if (!offerAppHandoff) {
+            if (request.isForMainFrame && appRequest) appHandoffUnavailable(view)
+            return request.isForMainFrame && !web
+        }
         val blockWithoutApp = !web && (request.isForMainFrame || address.scheme !in listOf("about", "blob", "data"))
         if (!QrHandoffPolicy.canOffer(request.isForMainFrame, request.hasGesture(), web)) return blockWithoutApp
         if (!canActOnPage(view)) return true
         if (address.toString() in declinedHandoffs) return blockWithoutApp
-        val handoff = qrWebOpening.handoff(address) ?: return blockWithoutApp
+        val handoff = qrWebOpening.handoff(address)
+        if (handoff == null) {
+            if (appRequest) appHandoffUnavailable(view)
+            return blockWithoutApp
+        }
+        loadingFinished()
         if (handoffDialog?.isShowing != true) showAppHandoff(view, address, handoff)
         return true
     }
@@ -151,7 +186,12 @@ class SecretPageActivity : Activity() {
 
     private fun showHandoffDialog(dialog: AlertDialog) {
         handoffDialog = dialog
-        dialog.setOnDismissListener { if (handoffDialog === dialog) handoffDialog = null }
+        dialog.setOnDismissListener {
+            if (handoffDialog === dialog) {
+                handoffDialog = null
+                checkBrowserFallback()
+            }
+        }
         dialog.show()
     }
 
@@ -160,8 +200,13 @@ class SecretPageActivity : Activity() {
         if (qrWebOpening.launchApp(handoff.request, app)) {
             closePage(expired = false)
         } else {
-            Toast.makeText(this, "앱에서 링크를 열지 못했어요.", Toast.LENGTH_SHORT).show()
             stayOnPage(view, address)
+            if (fallbackOffered) Toast.makeText(this, "앱에서 링크를 열지 못했어요.", Toast.LENGTH_SHORT).show()
+            else {
+                val previousDialog = handoffDialog
+                appHandoffUnavailable(view)
+                previousDialog?.dismiss()
+            }
         }
     }
 
@@ -176,6 +221,70 @@ class SecretPageActivity : Activity() {
         if (secondsRemaining(deadline, SystemClock.elapsedRealtime()) > 0L) return true
         closePage(expired = true)
         return false
+    }
+
+    private fun loadingStarted() {
+        loadStall.started(SystemClock.elapsedRealtime())
+        scheduleStallCheck()
+    }
+
+    private fun loadingFinished() {
+        loadStall.finished()
+        handler.removeCallbacks(stallCheck)
+    }
+
+    private fun scheduleStallCheck() {
+        handler.removeCallbacks(stallCheck)
+        if (!resumed || closing || switchingToMain || fallbackOffered || handoffDialog?.isShowing == true) return
+        loadStall.remaining(SystemClock.elapsedRealtime())?.let { handler.postDelayed(stallCheck, it) }
+    }
+
+    private fun appHandoffUnavailable(view: WebView) {
+        if (!canActOnPage(view)) return
+        loadingFinished()
+        appFallbackPending = true
+        checkBrowserFallback()
+    }
+
+    private fun checkBrowserFallback() {
+        if (!resumed || closing || switchingToMain || fallbackOffered || handoffDialog?.isShowing == true) return
+        val view = page ?: return
+        if (!canActOnPage(view)) return
+        val unavailable = appFallbackPending
+        if (!unavailable && loadStall.remaining(SystemClock.elapsedRealtime()) != 0L) {
+            scheduleStallCheck()
+            return
+        }
+        fallbackOffered = true
+        appFallbackPending = false
+        handler.removeCallbacks(stallCheck)
+        val message = if (unavailable) "Secret Page에서 앱 연결을 이어갈 수 없어요."
+            else "페이지 로딩이 4초 동안 진행되지 않았어요."
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("일반 브라우저로 이어서 열까요?")
+            .setMessage(message + "\n처음 스캔한 주소를 Main 브라우저에서 다시 열 수 있어요.")
+            .setPositiveButton("일반 브라우저로 이어서 열기") { _, _ -> openOriginalInMain(view) }
+            .setNegativeButton("Secret Page 머무르기", null)
+            .create()
+        showHandoffDialog(dialog)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun openOriginalInMain(view: WebView) {
+        val url = originalQrUrl ?: return
+        if (switchingToMain || !canActOnPage(view)) return
+        switchingToMain = true
+        handler.removeCallbacks(stallCheck)
+        val request = Intent(Intent.ACTION_VIEW, Uri.parse(url), this, LinkRouterActivity::class.java)
+        startActivityForResult(request, MAIN_BROWSER_REQUEST)
+    }
+
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != MAIN_BROWSER_REQUEST) return
+        switchingToMain = false
+        if (resultCode == RESULT_OK) closePage(expired = false) else checkBrowserFallback()
     }
 
     private fun render(browser: WebView, url: String) {
@@ -214,6 +323,13 @@ class SecretPageActivity : Activity() {
             setOnClickListener { closePage(expired = false) }
         })
         layout.addView(toolbar, LinearLayout.LayoutParams(-1, -2))
+        layout.addView(Button(this).apply {
+            text = "일반 브라우저로 이어서 열기"
+            isAllCaps = false
+            setOnClickListener { openOriginalInMain(browser) }
+        }, LinearLayout.LayoutParams(-1, -2).apply {
+            setMargins(dp(10), 0, dp(10), 0)
+        })
         layout.addView(browser, LinearLayout.LayoutParams(-1, 0, 1f))
         layout.setOnApplyWindowInsetsListener { view, insets ->
             if (Build.VERSION.SDK_INT >= 35) {
@@ -229,11 +345,15 @@ class SecretPageActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        resumed = true
         if (page != null) updateTime()
         if (!closing) page?.onResume()
+        checkBrowserFallback()
     }
 
     override fun onPause() {
+        resumed = false
+        handler.removeCallbacks(stallCheck)
         page?.onPause()
         super.onPause()
     }
@@ -261,6 +381,7 @@ class SecretPageActivity : Activity() {
         if (closing) return
         closing = true
         handler.removeCallbacks(timer)
+        loadingFinished()
         handoffDialog?.dismiss()
         handoffDialog = null
         disposeWebView()
@@ -278,7 +399,9 @@ class SecretPageActivity : Activity() {
     }
 
     override fun onDestroy() {
+        closing = true
         handler.removeCallbacks(timer)
+        loadingFinished()
         handoffDialog?.dismiss()
         handoffDialog = null
         disposeWebView()
@@ -295,6 +418,7 @@ class SecretPageActivity : Activity() {
         private const val EXTRA_DEADLINE = "deadline"
         private const val EXTRA_URL = "url"
         private const val EXTRA_OFFER_APP_HANDOFF = "offer_app_handoff"
+        private const val MAIN_BROWSER_REQUEST = 202
         internal const val SESSION_DURATION_MS = 30_000L
         private var profileConfigured = false
 
