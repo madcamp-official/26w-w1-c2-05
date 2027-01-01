@@ -164,7 +164,9 @@ class MainActivity : Activity() {
 
     private fun handleQr(raw: String) {
         when (val qr = QrContents.parse(raw)) {
-            is QrContent.Web -> startActivityForResult(SecretPageActivity.intent(this, qr.url), PAGE_REQUEST)
+            is QrContent.Web -> QrWebOpening(this).open(qr.url, openSecretPage = {
+                startActivityForResult(SecretPageActivity.intent(this, qr.url), PAGE_REQUEST)
+            })
             is QrContent.Wifi -> wifi(qr)
             is QrContent.Contact -> contact(qr)
             is QrContent.Action -> action(qr)

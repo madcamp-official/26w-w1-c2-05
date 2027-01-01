@@ -21,8 +21,10 @@ class LinkRouterActivity : Activity() {
             return
         }
         if (isRecognizedCamera(request)) {
-            awaitingSecretPage = true
-            startActivityForResult(SecretPageActivity.intent(this, webUrl), PAGE_REQUEST)
+            QrWebOpening(this).open(webUrl, openSecretPage = {
+                awaitingSecretPage = true
+                startActivityForResult(SecretPageActivity.intent(this, webUrl), PAGE_REQUEST)
+            }, done = { finish() })
             return
         }
         val browsers = BrowserRouting(this)
