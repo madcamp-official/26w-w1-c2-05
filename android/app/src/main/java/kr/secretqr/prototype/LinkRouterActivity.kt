@@ -1,9 +1,7 @@
 package kr.secretqr.prototype
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
@@ -23,24 +21,11 @@ class LinkRouterActivity : Activity() {
             return
         }
         if (callingPackage != packageName && isRecognizedCamera(request)) {
-            chooseCameraBrowser(webUrl)
+            awaitingSecretPage = true
+            startActivityForResult(SecretPageActivity.intent(this, webUrl, offerAppHandoff = true), PAGE_REQUEST)
             return
         }
         openMainBrowser(webUrl)
-    }
-
-    private fun chooseCameraBrowser(url: String) {
-        AlertDialog.Builder(this)
-            .setTitle("QR 링크 열기")
-            .setMessage(Uri.parse(url).host.orEmpty())
-            .setPositiveButton("일반 브라우저로 열기") { _, _ -> openMainBrowser(url) }
-            .setNegativeButton("Secret Page로 열기") { _, _ ->
-                awaitingSecretPage = true
-                startActivityForResult(SecretPageActivity.intent(this, url, offerAppHandoff = true), PAGE_REQUEST)
-            }
-            .setNeutralButton("취소") { _, _ -> finish() }
-            .setOnCancelListener { finish() }
-            .show()
     }
 
     private fun openMainBrowser(webUrl: String) {
