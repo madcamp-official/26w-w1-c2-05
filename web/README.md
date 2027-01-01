@@ -4,10 +4,17 @@ HTTPS 웹사이트 주소를 QR로 만들고, 스캔한 사람이 앱 설치 없
 
 ## Windows에서 실행하기
 
-Node.js 24 LTS를 설치합니다. PowerShell을 열고 이 저장소의 `web` 폴더에서 다음 명령을 실행합니다.
+Node.js 24 이상 LTS와 npm이 필요합니다. `npm.cmd`를 찾을 수 없다면 Windows PowerShell에서 Node.js를 설치합니다.
+
+```powershell
+winget install --id OpenJS.NodeJS.LTS --exact --source winget
+```
+
+위 명령을 사용할 수 없는 경우 [Node.js 공식 다운로드](https://nodejs.org/en/download)에서 LTS Windows Installer(`.msi`)를 설치합니다. 설치가 끝나면 PowerShell 창을 닫고 새 창을 연 뒤 이 저장소의 `web` 폴더에서 다음 명령을 실행합니다.
 
 ```powershell
 node --version
+npm.cmd --version
 npm.cmd ci
 npm.cmd run dev
 ```
