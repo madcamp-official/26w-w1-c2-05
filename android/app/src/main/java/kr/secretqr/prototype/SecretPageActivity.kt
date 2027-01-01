@@ -1,6 +1,7 @@
 package kr.secretqr.prototype
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.Application
 import android.content.Context
 import android.content.Intent
@@ -37,11 +38,16 @@ class SecretPageActivity : Activity() {
     private var deadline = 0L
     private var closing = false
     private var ownsProfile = false
+    private var offerAppHandoff = false
+    private val qrWebOpening by lazy { QrWebOpening(this) }
+    private var handoffDialog: AlertDialog? = null
+    private val declinedHandoffs = mutableSetOf<String>()
     private val timer = Runnable { updateTime() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         deadline = intent.getLongExtra(EXTRA_DEADLINE, 0L)
+        offerAppHandoff = intent.getBooleanExtra(EXTRA_OFFER_APP_HANDOFF, false)
         val url = intent.getStringExtra(EXTRA_URL)
         setIntent(Intent())
         if (savedInstanceState != null || url == null || secondsRemaining(deadline, SystemClock.elapsedRealtime()) == 0L) {
@@ -80,7 +86,7 @@ class SecretPageActivity : Activity() {
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                request.isForMainFrame && request.url.scheme !in listOf("http", "https")
+                handleNavigation(view, request)
 
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
                 site.text = Uri.parse(url).host.orEmpty()
@@ -96,6 +102,80 @@ class SecretPageActivity : Activity() {
                 return true
             }
         }
+    }
+
+    private fun handleNavigation(view: WebView, request: WebResourceRequest): Boolean {
+        if (!offerAppHandoff) return request.isForMainFrame && request.url.scheme !in listOf("http", "https")
+
+        val address = request.url.normalizeScheme()
+        val web = address.scheme == "https" || address.scheme == "http"
+        val blockWithoutApp = !web && (request.isForMainFrame || address.scheme !in listOf("about", "blob", "data"))
+        if (!QrHandoffPolicy.canOffer(request.isForMainFrame, request.hasGesture(), web)) return blockWithoutApp
+        if (!canActOnPage(view)) return true
+        if (address.toString() in declinedHandoffs) return blockWithoutApp
+        val handoff = qrWebOpening.handoff(address) ?: return blockWithoutApp
+        if (handoffDialog?.isShowing != true) showAppHandoff(view, address, handoff)
+        return true
+    }
+
+    private fun showAppHandoff(view: WebView, address: Uri, handoff: AppHandoff) {
+        val apps = handoff.apps
+        val message = if (apps.size == 1) apps.first().label + "에서 이 링크를 열 수 있어요."
+            else "이 링크를 열 수 있는 앱이 " + apps.size + "개 있어요."
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("외부 앱으로 연결할까요?")
+            .setMessage(message)
+            .setPositiveButton("앱으로 연결") { _, _ ->
+                if (canActOnPage(view)) {
+                    if (apps.size == 1) launchHandoff(view, address, handoff, apps.first())
+                    else showHandoffTargets(view, address, handoff)
+                }
+            }
+            .setNegativeButton("Secret Page 머무르기") { _, _ -> stayOnPage(view, address) }
+            .setOnCancelListener { stayOnPage(view, address) }
+            .create()
+        showHandoffDialog(dialog)
+    }
+
+    private fun showHandoffTargets(view: WebView, address: Uri, handoff: AppHandoff) {
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("연결할 앱 선택")
+            .setItems(handoff.apps.map { it.label }.toTypedArray()) { _, index ->
+                launchHandoff(view, address, handoff, handoff.apps[index])
+            }
+            .setNegativeButton("Secret Page 머무르기") { _, _ -> stayOnPage(view, address) }
+            .setOnCancelListener { stayOnPage(view, address) }
+            .create()
+        showHandoffDialog(dialog)
+    }
+
+    private fun showHandoffDialog(dialog: AlertDialog) {
+        handoffDialog = dialog
+        dialog.setOnDismissListener { if (handoffDialog === dialog) handoffDialog = null }
+        dialog.show()
+    }
+
+    private fun launchHandoff(view: WebView, address: Uri, handoff: AppHandoff, app: LinkedApp) {
+        if (!canActOnPage(view)) return
+        if (qrWebOpening.launchApp(handoff.request, app)) {
+            closePage(expired = false)
+        } else {
+            Toast.makeText(this, "앱에서 링크를 열지 못했어요.", Toast.LENGTH_SHORT).show()
+            stayOnPage(view, address)
+        }
+    }
+
+    private fun stayOnPage(view: WebView, address: Uri) {
+        if (!canActOnPage(view)) return
+        declinedHandoffs.add(address.toString())
+        if (address.scheme == "https" || address.scheme == "http") view.loadUrl(address.toString())
+    }
+
+    private fun canActOnPage(view: WebView): Boolean {
+        if (closing || page !== view || isFinishing) return false
+        if (secondsRemaining(deadline, SystemClock.elapsedRealtime()) > 0L) return true
+        closePage(expired = true)
+        return false
     }
 
     private fun render(browser: WebView, url: String) {
@@ -181,6 +261,8 @@ class SecretPageActivity : Activity() {
         if (closing) return
         closing = true
         handler.removeCallbacks(timer)
+        handoffDialog?.dismiss()
+        handoffDialog = null
         disposeWebView()
         setResult(RESULT_OK, Intent().putExtra(EXTRA_EXPIRED, expired))
         finish()
@@ -197,6 +279,8 @@ class SecretPageActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(timer)
+        handoffDialog?.dismiss()
+        handoffDialog = null
         disposeWebView()
         super.onDestroy()
         if (ownsProfile && Application.getProcessName().endsWith(SecretPageStorage.PROCESS_SUFFIX)) {
@@ -210,11 +294,13 @@ class SecretPageActivity : Activity() {
         internal const val EXTRA_EXPIRED = "kr.secretqr.prototype.PAGE_EXPIRED"
         private const val EXTRA_DEADLINE = "deadline"
         private const val EXTRA_URL = "url"
+        private const val EXTRA_OFFER_APP_HANDOFF = "offer_app_handoff"
         internal const val SESSION_DURATION_MS = 30_000L
         private var profileConfigured = false
 
-        internal fun intent(context: Context, url: String) = Intent(context, SecretPageActivity::class.java)
+        internal fun intent(context: Context, url: String, offerAppHandoff: Boolean = false) = Intent(context, SecretPageActivity::class.java)
             .putExtra(EXTRA_URL, url)
+            .putExtra(EXTRA_OFFER_APP_HANDOFF, offerAppHandoff)
             .putExtra(EXTRA_DEADLINE, SystemClock.elapsedRealtime() + SESSION_DURATION_MS)
 
         internal fun secondsRemaining(deadline: Long, now: Long): Long =

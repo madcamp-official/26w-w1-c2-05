@@ -18,6 +18,7 @@
         <package android:name="com.sec.android.app.sbrowser" />
         <package android:name="com.nhn.android.search" />
         <package android:name="com.naver.whale" />
+        <package android:name="com.kakao.talk" />
     </queries>
     <application android:allowBackup="false" android:icon="@drawable/ic_secretqr"
         android:label="Secret QR" android:theme="@style/AppTheme" android:usesCleartextTraffic="true">
