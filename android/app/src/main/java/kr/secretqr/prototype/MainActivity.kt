@@ -30,14 +30,16 @@ import java.util.concurrent.Executors
 @Suppress("DEPRECATION")
 class MainActivity : Activity() {
     private val imageWorker = Executors.newSingleThreadExecutor()
-    private lateinit var cleanup: SecretPageStorage
+    private lateinit var browserRouting: BrowserRouting
     private lateinit var description: TextView
     private lateinit var scanButton: Button
     private lateinit var imageButton: Button
+    private lateinit var mainBrowserButton: Button
+    private lateinit var browserRoleState: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        cleanup = SecretPageStorage(this)
+        browserRouting = BrowserRouting(this)
         val root = ScrollView(this).apply { setBackgroundColor(0xFFF1F5F2.toInt()) }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -74,16 +76,43 @@ class MainActivity : Activity() {
             }, IMAGE_REQUEST)
         }
         content.addView(imageButton, layout(10))
+        content.addView(TextView(this).apply {
+            text = "브라우저 설정"
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(0xFF152B21.toInt())
+        }, layout(32))
+        mainBrowserButton = button("Main 브라우저 선택", false) {
+            browserRouting.choose(this) { choice ->
+                if (choice != null) browserRouting.save(choice)
+                updateBrowserSettings()
+            }
+        }
+        content.addView(mainBrowserButton, layout(10))
+        content.addView(button("기본 브라우저 설정", false) { browserRouting.requestBrowserRole(this) }, layout(8))
+        browserRoleState = TextView(this).apply {
+            textSize = 14f
+            setTextColor(0xFF41584D.toInt())
+        }
+        content.addView(browserRoleState, layout(8))
         setContentView(root)
     }
 
     override fun onResume() {
         super.onResume()
-        cleanup.schedule()
+        updateBrowserSettings()
+        SecretPageStorage.schedule(this)
+    }
+
+    private fun updateBrowserSettings() {
+        val selected = browserRouting.selected()
+        mainBrowserButton.text = if (selected == null) "Main 브라우저 선택" else "Main 브라우저 · " + selected.label
+        browserRoleState.text = if (browserRouting.isDefaultBrowser())
+            "Secret QR이 기본 브라우저예요. 일반 링크는 Main 브라우저로 열려요."
+        else "기본 카메라에서 인식한 QR을 받으려면 Secret QR을 기본 브라우저로 선택하세요."
     }
 
     override fun onDestroy() {
-        cleanup.stop()
         imageWorker.shutdownNow()
         super.onDestroy()
     }
@@ -93,7 +122,7 @@ class MainActivity : Activity() {
         if (requestCode == PAGE_REQUEST) {
             description.text = if (data?.getBooleanExtra(SecretPageActivity.EXTRA_EXPIRED, false) == true)
                 "시간이 지나 Secret Page가 닫혔어요." else READY_MESSAGE
-            cleanup.schedule()
+            SecretPageStorage.schedule(this)
             return
         }
         if (resultCode != RESULT_OK) return

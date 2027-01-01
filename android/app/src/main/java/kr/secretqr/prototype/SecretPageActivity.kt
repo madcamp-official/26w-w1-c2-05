@@ -210,7 +210,7 @@ class SecretPageActivity : Activity() {
         internal const val EXTRA_EXPIRED = "kr.secretqr.prototype.PAGE_EXPIRED"
         private const val EXTRA_DEADLINE = "deadline"
         private const val EXTRA_URL = "url"
-        internal const val SESSION_DURATION_MS = 60_000L
+        internal const val SESSION_DURATION_MS = 30_000L
         private var profileConfigured = false
 
         internal fun intent(context: Context, url: String) = Intent(context, SecretPageActivity::class.java)
