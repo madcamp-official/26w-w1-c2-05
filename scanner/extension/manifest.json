@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "SecretQR • Secret Page",
+  "version": "1.0.0",
+  "description": "SecretQR에서 선택한 웹 주소를 Chrome 시크릿 창으로 엽니다.",
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "externally_connectable": {
+    "matches": [
+      "http://127.0.0.1/*",
+      "http://localhost/*"
+    ]
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAn6AewYkYdYTjGOatBR+wxAvYYkVD2FCct8MpcoYb8ScSYGp6ju9RpNbCFdsmf6A+4D2USniI2IFLk2bVeC0/e0m0SL007c4UVMHftw2lSK/z9Kypv65DWbVAnuE0s+5p6s+zo0KPlIxDKl59tGaiGi2OgY6jOlilKeSVtP+txzjodw1BNIb1YeQumojae9ub0EGEwPNKxqzJdrQUFuTXMMNO/9SzURSJ+WDsRkm14dkA0EcfmtqyqWocl6oUrkBM7ZAmXYT6gAAAKd6vTu5LD7bawLEomgzUYuls4hQqjeAlFJ46eGiqwv98ghJ4jGd1+r2TxVqCpeyy+meahQRYtQIDAQAB"
+}

@@ -1,0 +1,13 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SecretQR · QR 스캐너</title><link rel="stylesheet" href="/style.css"><body><header><nav><a class="logo" href="/"><i>⌗</i> Secret<span>QR</span></a><a href="/">QR 스캔</a><a class="pill" href="/app">모바일 앱 ↗</a></nav></header><main>
+<small>PRIVATE QR SCANNER</small><h1>QR을 읽고, <em>열기 전에 확인하세요.</em></h1>
+<p>카메라나 이미지로 스캔해도 스캔 목록이 남지 않아요.</p>
+<section><article><div class="row"><button id="cam" class="active">카메라</button><button id="fileTab">이미지</button></div>
+<div id="zone"><video muted playsinline hidden></video><div id="prompt"><svg viewBox="0 0 64 64" width="72" fill="none" stroke="currentColor" stroke-width="4"><path d="M5 19V6h14m26 0h14v13M5 45v13h14m26 0h14V45M2 32h60"/><path d="M17 16h7v7h-7zM40 16h7v7h-7zM17 41h7v7h-7zm22 0h8v8"/></svg><h3 id="hint">QR 코드를 카메라에 비춰주세요</h3><button id="start" class="primary">카메라 시작</button></div></div>
+<input hidden type="file" accept="image/jpeg,image/png,image/webp" id="file"><button hidden id="stop">카메라 끄기</button><p id="status" role="status">이미지를 끌어놓거나 Ctrl + V로 붙여넣어도 돼요.</p></article>
+<article><div class="row"><h2>스캔 결과</h2><button id="clear">초기화 ↻</button></div>
+<div id="empty"><b>아직 스캔한 QR이 없어요</b><p>인식한 정보가 여기에 표시돼요.</p></div>
+<div hidden id="result"><small id="kind"></small><h2 id="host"></h2><pre id="value"></pre><button id="copy">복사</button><button id="reveal" hidden>비밀번호 보기</button>
+<div id="links"><div class="row"><button id="normal">열기 ↗</button><button class="primary" id="secret">Secret Page로 열기</button></div>
+<button id="check">◇ Safety Check</button><p>검사 시 주소가 SecretQR 서버와 Google에 전송될 수 있어요. 개인용 인증 링크는 검사하지 마세요.</p>
+<div role="status" id="report"></div><div hidden id="fallback" role="status"><b>SecretQR 확장에 연결할 수 없어요.</b><p>설치는 선택 사항이에요. 설치 후에는 이 사이트가 선택한 주소를 Chrome 시크릿 창에서 열 수 있어요. 확장은 직접 삭제할 때까지 유지돼요.</p><button id="guide">설치 방법 보기</button><button id="dismiss">나중에</button><div id="steps" hidden><p>로컬 테스트 버전이에요. Chrome 새 탭에서 chrome://extensions 를 열고 개발자 모드를 켜세요. ‘압축해제된 확장 프로그램을 로드’에서 압축을 푼 폴더 안의 extension을 직접 선택하세요. 이 탭을 새로고침하고 QR을 다시 스캔하세요.</p><a id="store" hidden target="_blank" rel="noopener noreferrer">Chrome 웹 스토어로 이동 ↗</a></div><p>설치 없이 열려면 주소를 복사한 뒤 Ctrl + Shift + N으로 시크릿 창을 열고 붙여넣으세요.</p></div></div></div></article></section>
+<footer>스캔은 이 기기에서 처리해요. 일반 창에서 연 사이트는 브라우저 기록에 남을 수 있어요. <a href="/app">Android 앱 알아보기 →</a></footer></main><script defer src="/jsqr.js"></script><script type="module" src="/scan.js"></script></body></html>
